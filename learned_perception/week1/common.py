@@ -3,15 +3,21 @@ import torch.nn as nn
 from torch.utils.data import random_split
 from torchvision import datasets, transforms
 
-def get_mnist_datasets(data_dir="data",seed=0):
+def get_datasets(name="mnist",data_dir="data",seed=0):
     transform = transforms.ToTensor()
-    full_train_dataset = datasets.MNIST(
+    if name == "mnist":
+        dataset_cls = datasets.MNIST
+    elif name == "fashion":
+        dataset_cls = datasets.FashionMNIST
+    else :
+        raise ValueError("Unknown dataset name")
+    full_train_dataset = dataset_cls(
         root= data_dir,
         transform=transform,
         train= True,
         download=True
     )
-    test_dataset = datasets.MNIST(
+    test_dataset = dataset_cls(
         root=data_dir,
         train= False,
         download=True,
@@ -21,6 +27,11 @@ def get_mnist_datasets(data_dir="data",seed=0):
         full_train_dataset,[55000,5000],generator=torch.Generator().manual_seed(0)
     )
     return train_dataset,val_dataset,test_dataset
+
+
+def get_mnist_datasets(data_dir="data",seed=0):
+    a , b , c = get_datasets(name="mnist")
+    return a, b, c
 
 class MLP(nn.Module):
     def __init__(self):
@@ -79,3 +90,20 @@ def train_one_epoch(model, loader, loss_fn, optimizer):
         total_samples += batch_size
 
     return total_loss / total_samples
+
+class SmallCNN(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.layers = nn.Sequential(
+            nn.Conv2d(1,16,kernel_size=3,padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+            nn.Conv2d(16,32,kernel_size=3,padding=1),
+            nn.ReLU(),
+            nn.MaxPool2d(2),
+            nn.Flatten(),
+            nn.Linear(1568, 10),
+        )
+
+    def forward(self, x):
+        return self.layers(x)
