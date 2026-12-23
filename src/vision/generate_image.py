@@ -11,6 +11,12 @@ from src.vision.vision import (
     pixel_radius_to_world
 )
 
+from src.vision.degradations import (
+    apply_lighting,
+    apply_blur,
+    apply_occlusion
+)
+
 from src.entities.obstacle import Obstacle
 from src.entities.position import Position
 
@@ -109,73 +115,6 @@ MAX_STEPS = 200
 # ============================================================
 # HELPER FUNCTIONS
 # ============================================================
-
-def apply_lighting(image, lighting_factor):
-    lighting_factor = max(0.0, lighting_factor)
-
-    lit_image = image.astype(np.float32) * lighting_factor
-    lit_image = np.clip(lit_image, 0, 255)
-
-    return lit_image.astype(np.uint8)
-
-def apply_blur(image, kernel_size):
-    """
-    Apply Gaussian blur to the camera image.
-
-    kernel_size = 0 means no blur.
-    """
-
-    if kernel_size <= 0:
-        return image
-
-    # Gaussian kernel must be odd.
-    if kernel_size % 2 == 0:
-        raise ValueError(
-            "BLUR_KERNEL_SIZE must be an odd number."
-        )
-
-    return cv2.GaussianBlur(
-        image,
-        (kernel_size, kernel_size),
-        0
-    )
-
-
-def apply_occlusion(image, center_x, center_y, obstacle_radius, occlusion_percentage):
-    if occlusion_percentage <= 0:
-        return image
-
-    occlusion_percentage = min(occlusion_percentage, 1.0)
-
-    diameter = 2 * obstacle_radius
-    occlusion_width = int(diameter * occlusion_percentage)
-    
-    if occlusion_width <= 0:
-        return image
-
-    # Cover the right side of the obstacle.
-    x1 = int(center_x)
-    x2 = int(center_x + occlusion_width)
-
-    y1 = int(center_y - obstacle_radius)
-    y2 = int(center_y + obstacle_radius)
-
-    # Keep rectangle inside the image.
-    x1 = max(0, x1)
-    x2 = min(image.shape[1] - 1, x2)
-    y1 = max(0, y1)
-    y2 = min(image.shape[0] - 1, y2)
-
-    cv2.rectangle(
-        image,
-        (x1, y1),
-        (x2, y2),
-        (255, 255, 255),
-        -1
-    )
-
-    return image
-
 
 def calculate_latency_frames(latency_ms,dt):
 
@@ -768,4 +707,4 @@ for seed in [2, 3, 4]:
 #df= pd.DataFrame(results)
 #df.to_csv("fps_sweep_new2.csv",index=False)
 
-#print(results)
+#print(results)

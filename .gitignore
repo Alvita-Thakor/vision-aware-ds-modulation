@@ -236,3 +236,6 @@ r1_corrected
 # Old/generated figures in project root
 *.png
 !figures/*.png
+
+# Datasets downloaded by torchvision (Week 1)
+/data/
