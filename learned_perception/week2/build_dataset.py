@@ -85,23 +85,24 @@ def level_scenes(name):
     ]
 
 
-def save_split(name, scenes):
+def save_split(name, scenes, render=render_scene, data_dir=DATA_DIR):
+    """Draw every scene with `render` and save it. Week 3 passes its hard renderer."""
     images, full_masks, visible_masks = [], [], []
 
     for scene in scenes:
-        image, full_mask, visible_mask = render_scene(scene)
+        image, full_mask, visible_mask = render(scene)
         images.append(shrink_image(image))
         full_masks.append(shrink_mask(full_mask))
         visible_masks.append(shrink_mask(visible_mask))
 
     np.savez_compressed(
-        DATA_DIR / f"{name}.npz",
+        data_dir / f"{name}.npz",
         images=np.stack(images),
         full_masks=np.stack(full_masks),
         visible_masks=np.stack(visible_masks)
     )
 
-    with open(DATA_DIR / f"{name}.csv", "w", newline="") as file:
+    with open(data_dir / f"{name}.csv", "w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(scenes[0]))
         writer.writeheader()
         writer.writerows(scenes)
@@ -109,27 +110,33 @@ def save_split(name, scenes):
     print(f"{name:15s} {len(scenes):5d} scenes")
 
 
-def load_scenes(name):
+def parse_value(text):
+    """Turn a CSV cell back into a number where possible: "40" -> 40, "0.7" -> 0.7."""
+    for kind in (int, float):
+        try:
+            return kind(text)
+        except ValueError:
+            pass
+    return text
+
+
+def load_scenes(name, data_dir=DATA_DIR):
     """Read the settings back from the .csv file, one dictionary per scene."""
-    types = {
-        "cx": int, "cy": int, "radius": int, "lighting": float, "blur": int,
-        "amount": float, "side": str, "margin": int, "occluder_value": int,
-    }
-    with open(DATA_DIR / f"{name}.csv", newline="") as file:
+    with open(data_dir / f"{name}.csv", newline="") as file:
         return [
-            {key: types[key](value) for key, value in row.items()}
+            {key: parse_value(value) for key, value in row.items()}
             for row in csv.DictReader(file)
         ]
 
 
-def check_dataset(names):
+def check_dataset(names, data_dir=DATA_DIR, random_splits=RANDOM_SPLITS):
     """Check the saved files, and that shrinking did not move the circles."""
 
     seen = set()
 
     for name in names:
-        scenes = load_scenes(name)
-        data = np.load(DATA_DIR / f"{name}.npz")
+        scenes = load_scenes(name, data_dir)
+        data = np.load(data_dir / f"{name}.npz")
         images, masks = data["images"], data["full_masks"]
 
         assert images.shape == masks.shape == (len(scenes), SMALL_SIZE, SMALL_SIZE)
@@ -145,7 +152,7 @@ def check_dataset(names):
         assert max(errors) < 1.0, "Shrinking moved a circle by more than 1 pixel"
 
         # The same scene must never be in two of the random splits.
-        if name in RANDOM_SPLITS:
+        if name in random_splits:
             keys = {tuple(scene.values()) for scene in scenes}
             assert not keys & seen, "The same scene is in two splits"
             seen |= keys

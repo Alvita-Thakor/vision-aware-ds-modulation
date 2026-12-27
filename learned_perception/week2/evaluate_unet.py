@@ -6,12 +6,15 @@ All errors are distances from the true centre, in 500x500 pixels.
 
 Run from the repo root:
     python -m learned_perception.week2.evaluate_unet
+Week 3 hard scenes (after training with --hard):
+    python -m learned_perception.week2.evaluate_unet --hard
 
 Fair comparison: the U-Net only sees the 128x128 pictures, so compare it with
 the OpenCV "_128" columns. The "_500" columns show what OpenCV can do on the
 full-size picture, for reference.
 """
 
+import argparse
 import csv
 
 import cv2
@@ -21,14 +24,22 @@ from torch.utils.data import DataLoader
 
 from learned_perception.week2.build_dataset import DATA_DIR, small_to_full
 from learned_perception.week2.opencv_baseline import run_opencv
-from learned_perception.week2.train_unet import CHECKPOINT_DIR, SceneDataset, predicted_centres
+from learned_perception.week2.train_unet import (
+    CHECKPOINT_DIR,
+    HARD_CHECKPOINT_DIR,
+    SceneDataset,
+    predicted_centres
+)
 from learned_perception.week2.unet import UNet
+from learned_perception.week3.build_hard_dataset import HARD_DATA_DIR
 
-COLUMNS = ["unet", "centroid_128", "enclosing_128", "centroid_500", "enclosing_500"]
+COLUMNS = ["unet", "centroid_128", "enclosing_128", "hough_128",
+           "centroid_500", "enclosing_500", "hough_500"]
+FAIR = 4   # the first 4 columns all see the 128x128 pictures
 
 
-def load_model():
-    checkpoint = torch.load(CHECKPOINT_DIR / "unet_best.pt")
+def load_model(checkpoint_dir):
+    checkpoint = torch.load(checkpoint_dir / "unet_best.pt")
     model = UNet()
     model.load_state_dict(checkpoint["model_state"])
     model.eval()    # important: BatchNorm must use its saved averages, not the batch's
@@ -37,9 +48,9 @@ def load_model():
     return model
 
 
-def run_unet(model, name):
+def run_unet(model, name, data_dir):
     """U-Net centre error for every scene, plus its predicted masks."""
-    dataset = SceneDataset(name)
+    dataset = SceneDataset(name, data_dir)
     errors, masks = [], []
 
     with torch.no_grad():
@@ -54,7 +65,7 @@ def run_unet(model, name):
 def print_table(title, rows, label):
     """Mean error per group; the best 128-pixel method of each row gets a *."""
     print(title)
-    print(f"{'':12s}{'scenes':>7s}" + "".join(f"{name:>15s}" for name in COLUMNS))
+    print(f"{'':12s}{'scenes':>7s}" + "".join(f"{name:>14s}" for name in COLUMNS))
 
     groups = {}
     for row in rows:
@@ -63,10 +74,10 @@ def print_table(title, rows, label):
     for group in sorted(groups):
         errors = np.array([[row[name] for name in COLUMNS] for row in groups[group]])
         means = np.nanmean(errors, axis=0)
-        best = int(np.argmin(means[:3]))
+        best = int(np.argmin(means[:FAIR]))
         cells = [f"{value:.2f}" + ("*" if i == best else " ") for i, value in enumerate(means)]
         missed = int(np.isnan(errors).sum())
-        print(f"{group:12s}{len(errors):7d}" + "".join(f"{cell:>15s}" for cell in cells)
+        print(f"{group:12s}{len(errors):7d}" + "".join(f"{cell:>14s}" for cell in cells)
               + (f"   ({missed} missed)" if missed else ""))
     print()
 
@@ -108,19 +119,27 @@ def save_examples(rows, masks, dataset, path, only=None, count=8):
 
 
 if __name__ == "__main__":
-    model = load_model()
-    all_rows = []
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--hard", action="store_true", help="use the Week 3 hard scenes")
+    args = parser.parse_args()
+    data_dir = HARD_DATA_DIR if args.hard else DATA_DIR
+    model = load_model(HARD_CHECKPOINT_DIR if args.hard else CHECKPOINT_DIR)
+    print("A method that finds nothing is 'missed' and left out of its average.\n")
 
-    for name, title, label in (
+    tests = [
         ("test", "Random test scenes",
          lambda row: "covered" if row["amount"] > 0 else "not covered"),
         ("test_occlusion", "Occlusion levels (right side covered; 50% never seen in training)",
          lambda row: f"{row['amount']:.0%}".rjust(4)),
-        ("test_blur", "Blur levels (nothing covered)",
-         lambda row: f"blur {row['blur']}"),
-    ):
-        rows = run_opencv(name)
-        unet_errors, masks, dataset = run_unet(model, name)
+    ]
+    if not args.hard:
+        tests.append(("test_blur", "Blur levels (nothing covered)",
+                      lambda row: f"blur {row['blur']}"))
+
+    all_rows = []
+    for name, title, label in tests:
+        rows = run_opencv(name, args.hard)
+        unet_errors, masks, dataset = run_unet(model, name, data_dir)
         for row, error in zip(rows, unet_errors):
             row["unet"] = float(error)
 
@@ -128,12 +147,12 @@ if __name__ == "__main__":
         all_rows += rows
 
         if name == "test":
-            save_examples(rows, masks, dataset, DATA_DIR.parent / "unet_worst_test.png")
+            save_examples(rows, masks, dataset, data_dir.parent / "unet_worst_test.png")
         if name == "test_occlusion":
             fifty = [i for i, row in enumerate(rows) if row["amount"] == 0.5]
-            save_examples(rows, masks, dataset, DATA_DIR.parent / "unet_worst_50.png", only=fifty)
+            save_examples(rows, masks, dataset, data_dir.parent / "unet_worst_50.png", only=fifty)
 
-    path = DATA_DIR / "unet_results.csv"
+    path = data_dir / "unet_results.csv"
     with open(path, "w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(all_rows[0]))
         writer.writeheader()

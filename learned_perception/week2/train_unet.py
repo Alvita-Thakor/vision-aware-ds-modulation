@@ -11,6 +11,9 @@ Step 2, real training:
     Learns from train, checks on val after every epoch, and saves the best
     model to learned_perception/week2/checkpoints/unet_best.pt.
 
+Week 3 hard scenes (run build_hard_dataset first): add --hard to either
+command. The model is then saved as week3/checkpoints/unet_best.pt.
+
 The test sets are NOT used here. They are only for the final evaluation.
 """
 
@@ -25,22 +28,24 @@ from torch.utils.data import DataLoader, Dataset, Subset
 
 from learned_perception.week2.build_dataset import DATA_DIR, load_scenes, small_to_full
 from learned_perception.week2.unet import UNet
+from learned_perception.week3.build_hard_dataset import HARD_DATA_DIR
 
 SEED = 0
 BATCH_SIZE = 16
 LR = 1e-3
 CHECKPOINT_DIR = Path(__file__).parent / "checkpoints"
+HARD_CHECKPOINT_DIR = HARD_DATA_DIR.parent / "checkpoints"
 
 
 class SceneDataset(Dataset):
     """Pictures, full masks and true centres of one split, as tensors."""
 
-    def __init__(self, name):
-        data = np.load(DATA_DIR / f"{name}.npz")
+    def __init__(self, name, data_dir=DATA_DIR):
+        data = np.load(data_dir / f"{name}.npz")
         # uint8 0..255  ->  float 0..1, with a channel dimension: N x 1 x 128 x 128
         self.images = torch.from_numpy(data["images"]).float().unsqueeze(1) / 255
         self.masks = torch.from_numpy(data["full_masks"]).float().unsqueeze(1) / 255
-        scenes = load_scenes(name)
+        scenes = load_scenes(name, data_dir)
         self.centres = torch.tensor([[s["cx"], s["cy"]] for s in scenes], dtype=torch.float32)
 
     def __len__(self):
@@ -139,13 +144,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--overfit", action="store_true", help="train on 50 pictures only")
     parser.add_argument("--epochs", type=int, default=None)
+    parser.add_argument("--hard", action="store_true", help="use the Week 3 hard scenes")
     args = parser.parse_args()
+    data_dir = HARD_DATA_DIR if args.hard else DATA_DIR
+    checkpoint_dir = HARD_CHECKPOINT_DIR if args.hard else CHECKPOINT_DIR
 
     torch.manual_seed(SEED)
     model = UNet()
     optimizer = torch.optim.Adam(model.parameters(), lr=LR)
 
-    train_set = SceneDataset("train")
+    train_set = SceneDataset("train", data_dir)
 
     if args.overfit:
         # Learn 50 pictures and check on the SAME 50: it should become nearly perfect.
@@ -156,13 +164,14 @@ def main():
         print_every = 10
     else:
         train_loader = DataLoader(train_set, batch_size=BATCH_SIZE, shuffle=True)
-        check_loader = DataLoader(SceneDataset("val"), batch_size=64)
+        check_loader = DataLoader(SceneDataset("val", data_dir), batch_size=64)
         epochs = args.epochs or 25
         print_every = 1
-        CHECKPOINT_DIR.mkdir(exist_ok=True)
-        (CHECKPOINT_DIR / ".gitignore").write_text("*\n")
+        checkpoint_dir.mkdir(exist_ok=True)
+        (checkpoint_dir / ".gitignore").write_text("*\n")
 
-    print(f"{'Overfit test' if args.overfit else 'Training'}: {epochs} epochs, "
+    print(f"{'Overfit test' if args.overfit else 'Training'}"
+          f"{' on HARD scenes' if args.hard else ''}: {epochs} epochs, "
           f"{len(train_loader.dataset)} pictures\n")
 
     best = float("inf")
@@ -184,7 +193,7 @@ def main():
                 "model_state": model.state_dict(),
                 "epoch": epoch,
                 "val": result,
-            }, CHECKPOINT_DIR / "unet_best.pt")
+            }, checkpoint_dir / "unet_best.pt")
             print(f"           saved: best so far ({best:.2f} px)")
 
     if args.overfit:

@@ -1,16 +1,22 @@
 """
 Week 2, Day 4: how far off is OpenCV? These are the scores to compare with.
 
-Two methods, both on the largest dark piece and without random noise:
-    centroid   the middle of the visible piece. This is what detect_obstacle
-               in the original project uses.
-    enclosing  the centre of the smallest circle around the visible piece.
-               Uses the fact that the obstacle is round.
+Three methods, all without random noise:
+    centroid   the middle of the largest dark piece. This is what
+               detect_obstacle in the original project uses.
+    enclosing  the centre of the smallest circle around the largest dark
+               piece. Uses the fact that the obstacle is round.
+    hough      OpenCV's circle finder (Hough transform). It does not use the
+               dark/bright threshold at all: it looks for round edges.
+
+Week 3 hard scenes (run build_hard_dataset first):
+    python -m learned_perception.week2.opencv_baseline --hard
 
 Run build_dataset first, then from the repo root:
     python -m learned_perception.week2.opencv_baseline
 """
 
+import argparse
 import csv
 
 import cv2
@@ -23,6 +29,8 @@ from learned_perception.week2.build_dataset import (
     small_to_full
 )
 from learned_perception.week2.make_dataset import render_scene
+from learned_perception.week3.build_hard_dataset import HARD_DATA_DIR
+from learned_perception.week3.hard_scenes import render_hard_scene
 
 
 def largest_piece(image):
@@ -53,6 +61,26 @@ def enclosing_centre(image):
     return centre
 
 
+def hough_centre(image):
+    """
+    The strongest circle found by cv2.HoughCircles, or None.
+    Settings were chosen on 300 separate hard scenes (not the test sets).
+    """
+    if image.shape[0] == 128:
+        settings = dict(param1=100, param2=10, minRadius=6, maxRadius=15)
+    else:
+        image = cv2.medianBlur(image, 5)
+        settings = dict(param1=100, param2=15, minRadius=25, maxRadius=55)
+
+    circles = cv2.HoughCircles(image, cv2.HOUGH_GRADIENT, dp=1, minDist=1000, **settings)
+    if circles is None:
+        return None
+    return float(circles[0, 0, 0]), float(circles[0, 0, 1])
+
+
+METHODS = {"centroid": centroid_centre, "enclosing": enclosing_centre, "hough": hough_centre}
+
+
 def centre_error(centre, scene):
     """Distance in pixels between a found centre and the true centre."""
     if centre is None:
@@ -60,12 +88,14 @@ def centre_error(centre, scene):
     return float(np.hypot(centre[0] - scene["cx"], centre[1] - scene["cy"]))
 
 
-def run_opencv(name):
-    """Error of both methods on every scene, on the full and the small image."""
+def run_opencv(name, hard=False):
+    """Error of every method on every scene, on the full and the small image."""
     rows = []
+    render = render_hard_scene if hard else render_scene
+    data_dir = HARD_DATA_DIR if hard else DATA_DIR
 
-    for index, scene in enumerate(load_scenes(name)):
-        image, _, _ = render_scene(scene)
+    for index, scene in enumerate(load_scenes(name, data_dir)):
+        image, _, _ = render(scene)
         small = shrink_image(image)
 
         row = {
@@ -73,7 +103,7 @@ def run_opencv(name):
             "amount": scene["amount"], "blur": scene["blur"],
         }
 
-        for method, find in (("centroid", centroid_centre), ("enclosing", enclosing_centre)):
+        for method, find in METHODS.items():
             small_centre = find(small)
             if small_centre is not None:
                 small_centre = tuple(small_to_full(value) for value in small_centre)
@@ -86,13 +116,14 @@ def run_opencv(name):
     return rows
 
 
-COLUMNS = ["centroid_500", "centroid_128", "enclosing_500", "enclosing_128"]
+COLUMNS = ["centroid_128", "enclosing_128", "hough_128",
+           "centroid_500", "enclosing_500", "hough_500"]
 
 
 def print_table(title, rows, label):
     """Average error for each group. `label` gives the group name of a row."""
     print(f"\n{title}")
-    print(f"{'':12s}{'scenes':>8s}" + "".join(f"{name:>15s}" for name in COLUMNS))
+    print(f"{'':12s}{'scenes':>8s}" + "".join(f"{name:>14s}" for name in COLUMNS))
 
     groups = {}
     for row in rows:
@@ -102,24 +133,30 @@ def print_table(title, rows, label):
         errors = np.array([[row[name] for name in COLUMNS] for row in groups[group]])
         missed = int(np.isnan(errors).sum())
         print(f"{group:12s}{len(errors):8d}"
-              + "".join(f"{value:15.2f}" for value in np.nanmean(errors, axis=0))
+              + "".join(f"{value:14.2f}" for value in np.nanmean(errors, axis=0))
               + (f"   ({missed} missed)" if missed else ""))
 
 
 if __name__ == "__main__":
-    test = run_opencv("test")
-    occlusion = run_opencv("test_occlusion")
-    blur = run_opencv("test_blur")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--hard", action="store_true", help="use the Week 3 hard scenes")
+    args = parser.parse_args()
+    data_dir = HARD_DATA_DIR if args.hard else DATA_DIR
+
+    test = run_opencv("test", args.hard)
+    occlusion = run_opencv("test_occlusion", args.hard)
+    blur = [] if args.hard else run_opencv("test_blur")
 
     print("OpenCV: average distance from the true centre, in 500x500 pixels")
     print_table("Random test scenes", test,
                 lambda row: "covered" if row["amount"] > 0 else "not covered")
     print_table("Occlusion levels (right side covered)", occlusion,
                 lambda row: f"{row['amount']:.0%}".rjust(4))
-    print_table("Blur levels (nothing covered)", blur,
-                lambda row: f"blur {row['blur']}")
+    if blur:
+        print_table("Blur levels (nothing covered)", blur,
+                    lambda row: f"blur {row['blur']}")
 
-    path = DATA_DIR / "opencv_results.csv"
+    path = data_dir / "opencv_results.csv"
     with open(path, "w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(test[0]))
         writer.writeheader()
