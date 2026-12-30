@@ -88,7 +88,6 @@ ax.grid(True, alpha=0.3)
 fig.tight_layout()
 fig.savefig("learned_perception/week1/day3_lr_sweep.png", dpi=150)
 plt.close(fig)
-    #do the plotting urself my dear claude pretty please
     #predictions
     #0.1 then 0.001 then 1.0 as i think smaller lr then takes more iterations , and if too big then oscillates
     #nosiisest dunno maybe 0.001, 1.0will blow up definitely 

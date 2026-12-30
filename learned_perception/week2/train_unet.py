@@ -199,7 +199,7 @@ def main():
     if args.overfit:
         ok = result["iou"] > 0.95 and result["centre_px"] < 1.0 and result["missed"] == 0
         print("\nOverfit test PASSED: the network can learn." if ok else
-              "\nOverfit test FAILED: send this output to Claude.")
+              "\nOverfit test FAILED: check the model and the loss before training.")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,3 @@
+# The main .gitignore skips all .csv and .png files; keep the ones in this folder.
+!*.csv
+!*.png
